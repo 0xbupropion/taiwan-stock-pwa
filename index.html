@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>台股自動選股</title>
+<meta name="description" content="台股盤後自動選股、投本比、產業比較與個股基本面">
+<meta name="theme-color" content="#0b0f14">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icons/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="台股">
+<link rel="stylesheet" href="./assets/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <img class="brand-icon" src="./icons/icon-192.png" alt="台股圖示">
+    <div>
+      <div class="brand-title">台股</div>
+      <div class="brand-sub" id="data-date">盤後資料載入中…</div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="btn ghost" id="install-btn" type="button">加入主畫面</button>
+    <button class="btn ghost" id="refresh-btn" type="button" aria-label="重新載入資料">↻</button>
+  </div>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<nav class="tabs" role="tablist" aria-label="主要功能">
+  <button class="tab active" data-tab="overview" role="tab" type="button">總覽</button>
+  <button class="tab" data-tab="screener" role="tab" type="button">選股</button>
+  <button class="tab" data-tab="trust" role="tab" type="button">投本比</button>
+  <button class="tab" data-tab="industry" role="tab" type="button">產業</button>
+  <button class="tab" data-tab="watchlist" role="tab" type="button">自選 <span id="watch-count" class="pill"></span></button>
+</nav>
+
+<main id="main">
+  <!-- 總覽 -->
+  <section id="view-overview" class="view active">
+    <div class="card">
+      <div class="card-head">
+        <h2>盤後熱力圖</h2>
+        <div class="seg" id="heatmap-seg">
+          <button data-mode="turnover" class="active" type="button">成交值</button>
+          <button data-mode="limit_up" type="button">漲停</button>
+          <button data-mode="strong" type="button">強勢</button>
+          <button data-mode="limit_down" type="button">跌停</button>
+          <button data-mode="weak" type="button">弱勢</button>
+          <button data-mode="volume" type="button">成交量</button>
+        </div>
+      </div>
+      <p class="hint">方塊大小＝成交值（成交量模式為張數），顏色＝漲跌幅（紅漲綠跌）。點方塊看個股。</p>
+      <div id="heatmap" class="heatmap"><div class="empty">載入中…</div></div>
+      <div class="legend"><span class="lg down-strong"></span>大跌<span class="lg down"></span>跌<span class="lg flat"></span>平<span class="lg up"></span>漲<span class="lg up-strong"></span>大漲</div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h2>市場廣度</h2></div>
+        <div id="breadth"><div class="empty">載入中…</div></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>類股表現</h2>
+          <div class="seg" id="sector-seg">
+            <button data-market="全部" class="active" type="button">全部</button>
+            <button data-market="上市" type="button">上市</button>
+            <button data-market="上櫃" type="button">上櫃</button>
+          </div>
+        </div>
+        <div id="sectors"><div class="empty">載入中…</div></div>
+      </div>
+    </div>
+    <div class="card" id="meta-card" hidden>
+      <div class="card-head"><h2>資料說明</h2></div>
+      <div id="meta-info" class="meta-info"></div>
+    </div>
+  </section>
+
+  <!-- 選股 -->
+  <section id="view-screener" class="view">
+    <div class="card filters">
+      <div class="filter-row">
+        <input id="q" type="search" inputmode="search" placeholder="搜尋代號或名稱（例：2330、台積電）" autocomplete="off">
+        <select id="f-market" aria-label="市場">
+          <option value="">全部市場</option><option>上市</option><option>上櫃</option>
+        </select>
+        <select id="f-industry" aria-label="產業"><option value="">全部產業</option></select>
+        <select id="f-label" aria-label="評級"><option value="">全部評級</option></select>
+        <select id="f-sort" aria-label="排序">
+          <option value="score">依分數</option>
+          <option value="change_pct">依漲跌幅</option>
+          <option value="pe">依本益比（低→高）</option>
+          <option value="dividend_yield">依殖利率</option>
+          <option value="rev_yoy">依營收年增</option>
+          <option value="turnover">依成交值</option>
+        </select>
+      </div>
+      <div class="filter-row sliders">
+        <label>最低分數 <input id="f-score" type="range" min="0" max="100" step="5" value="0"><span id="f-score-v">0</span></label>
+        <label>本益比 ≤ <input id="f-pe" type="number" min="0" step="1" placeholder="不限"></label>
+        <label>殖利率 ≥ <input id="f-yield" type="number" min="0" step="0.5" placeholder="不限">%</label>
+        <label>營收年增 ≥ <input id="f-yoy" type="number" step="5" placeholder="不限">%</label>
+      </div>
+      <div class="preset-row" id="presets">
+        <button data-preset="strong" type="button">強力關注</button>
+        <button data-preset="yield" type="button">高殖利率</button>
+        <button data-preset="growth" type="button">高成長</button>
+        <button data-preset="value" type="button">低本益比</button>
+        <button data-preset="clear" type="button">清除篩選</button>
+      </div>
+    </div>
+    <p class="hint" id="screener-count"></p>
+    <div id="stock-list" class="stock-list"></div>
+    <div id="list-sentinel" class="sentinel"></div>
+    <button id="load-more" class="btn wide" type="button" hidden>載入更多</button>
+  </section>
+
+  <!-- 投本比 -->
+  <section id="view-trust" class="view">
+    <div class="card">
+      <div class="card-head">
+        <h2>投信買賣超 ÷ 股本（投本比）排行</h2>
+      </div>
+      <p class="hint">投本比＝期間投信淨買賣張數 ÷ 股本張數。比率越高，投信籌碼影響越大。</p>
+      <div class="filter-row">
+        <div class="seg" id="trust-period">
+          <button data-period="1" class="active" type="button">1日</button>
+          <button data-period="5" type="button">5日</button>
+          <button data-period="10" type="button">10日</button>
+          <button data-period="20" type="button">20日</button>
+        </div>
+        <div class="seg" id="trust-side">
+          <button data-side="buy" class="active" type="button">買超</button>
+          <button data-side="sell" type="button">賣超</button>
+        </div>
+        <div class="seg" id="trust-market">
+          <button data-market="" class="active" type="button">全部</button>
+          <button data-market="上市" type="button">上市</button>
+          <button data-market="上櫃" type="button">上櫃</button>
+        </div>
+      </div>
+      <div id="trust-list"><div class="empty">載入中…</div></div>
+    </div>
+  </section>
+
+  <!-- 產業 -->
+  <section id="view-industry" class="view">
+    <div class="card">
+      <div class="card-head"><h2>產業總覽</h2>
+        <select id="ind-sort" aria-label="產業排序">
+          <option value="avg_score">依平均分數</option>
+          <option value="turnover">依成交值</option>
+          <option value="avg_rev_yoy">依營收年增</option>
+          <option value="avg_yield">依殖利率</option>
+          <option value="avg_pe">依本益比（低→高）</option>
+        </select>
+      </div>
+      <p class="hint">點產業卡片，下方會帶入該產業代表股做多公司比較（最多 6 家）。</p>
+      <div id="industry-grid" class="industry-grid"><div class="empty">載入中…</div></div>
+    </div>
+
+    <div class="card" id="compare-card">
+      <div class="card-head"><h2>多公司同圖比較</h2></div>
+      <div class="filter-row">
+        <div class="compare-search">
+          <input id="cmp-q" type="search" placeholder="輸入代號或名稱加入比較（最多 6 家）" autocomplete="off">
+          <div id="cmp-suggest" class="suggest" hidden></div>
+        </div>
+        <select id="cmp-metric" aria-label="比較指標">
+          <option value="rev_yoy">營收年增率 %</option>
+          <option value="revenue">月營收（億元）</option>
+          <option value="gross_margin">毛利率 %</option>
+          <option value="eps">EPS（元）</option>
+          <option value="inv_sales">存銷比</option>
+          <option value="price_index">股價指數（期初=100）</option>
+        </select>
+      </div>
+      <div id="cmp-chips" class="chips"></div>
+      <div class="chart-wrap" id="cmp-wrap">
+        <canvas id="cmp-chart" class="chart" height="320"></canvas>
+        <div class="chart-tip" hidden></div>
+      </div>
+      <div id="cmp-legend" class="chart-legend"></div>
+      <p class="hint" id="cmp-status">近 36 個月，資料即時抓自 FinMind（盤後）。</p>
+    </div>
+  </section>
+
+  <!-- 自選 -->
+  <section id="view-watchlist" class="view">
+    <p class="hint">自選股存在這台裝置的瀏覽器（localStorage），不會上傳。</p>
+    <div id="watch-list" class="stock-list"></div>
+  </section>
+
+  <footer class="footer">
+    <p>盤後資料，非即時行情。分數與評級僅供參考，不構成投資建議。</p>
+    <p>法人預估（IBES）、券商分點主力、集保大戶分散為付費資料，本 App 未提供。</p>
+  </footer>
+</main>
+
+<!-- 個股頁 -->
+<div id="stock-overlay" class="overlay" hidden>
+  <div class="overlay-head">
+    <button class="btn ghost" id="stock-back" type="button">← 返回</button>
+    <div class="overlay-title" id="stock-title"></div>
+    <button class="btn ghost star-btn" id="stock-star" type="button" aria-label="加入自選">☆</button>
+  </div>
+  <div class="overlay-body" id="stock-body"></div>
+</div>
+
+<!-- 加入主畫面說明 -->
+<div id="install-sheet" class="sheet-backdrop" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="install-title">
+    <div class="sheet-head">
+      <img src="./icons/icon-192.png" alt="" class="sheet-icon">
+      <h2 id="install-title">加入主畫面</h2>
+      <button class="btn ghost" id="install-close" type="button" aria-label="關閉">✕</button>
+    </div>
+    <div id="install-body"></div>
+  </div>
+</div>
+
+<script src="./assets/charts.js"></script>
+<script src="./assets/app.js"></script>
+</body>
+</html>

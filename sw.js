@@ -3,7 +3,7 @@
    - data/*.json：network-first，失敗用快取（每日管線更新後拿到新資料，離線看舊盤後）
    - 全部相對路徑，支援 GitHub Pages 子路徑（scope './'）
    改版時 bump VERSION 即可清舊快取。 */
-var VERSION = 'twstock-v1';
+var VERSION = 'twstock-v2';
 var SHELL_CACHE = VERSION + '-shell';
 var DATA_CACHE = VERSION + '-data';
 var SHELL = [

@@ -189,6 +189,7 @@ table.fin th{color:var(--muted);font-weight:600}
 
 /* install sheet */
 .sheet-backdrop{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.62);display:flex;align-items:flex-end;justify-content:center}
+.sheet-backdrop[hidden]{display:none}
 .sheet{background:var(--card);border:1px solid var(--border);border-radius:18px 18px 0 0;width:100%;max-width:560px;
   padding:18px 18px calc(20px + var(--safe-b));max-height:88vh;overflow-y:auto}
 @media(min-width:640px){.sheet-backdrop{align-items:center}.sheet{border-radius:18px}}

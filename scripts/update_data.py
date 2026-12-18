@@ -9,6 +9,8 @@ Run from package root:  python3 scripts/update_data.py
 Exit code 0 on success; nonzero (keeping previous good data) on failure.
 See PIPELINE_NOTES.md for endpoints, scoring formula and limitations.
 """
+import csv
+import io
 import json
 import math
 import os
@@ -514,6 +516,47 @@ def trust_rankings(days, stocks_by_id, capital_lots):
     return periods
 
 
+def fetch_twse_quotes_rwd():
+    """Same-day listed quotes from TWSE website endpoint.
+
+    The OpenAPI STOCK_DAY_ALL snapshot lags one trading day (still shows
+    yesterday late at night), while rwd/zh/afterTrading/STOCK_DAY_ALL has
+    today's post-market rows by evening. Returns rows in OpenAPI shape.
+    """
+    today = datetime.now(TZ_TPE).date()
+    for back in range(5):
+        day = today - timedelta(days=back)
+        if day.weekday() >= 5:
+            continue
+        url = ("https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY_ALL"
+               f"?date={day:%Y%m%d}&response=json")
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with _OPENER.open(req, timeout=60) as r:
+                text = r.read().decode("utf-8-sig", "replace")
+            rows = []
+            for rec in csv.DictReader(io.StringIO(text)):
+                code = (rec.get("證券代號") or "").strip()
+                if not code:
+                    continue
+                rows.append({
+                    "Date": (rec.get("日期") or "").strip(),
+                    "Code": code,
+                    "Name": (rec.get("證券名稱") or "").strip(),
+                    "TradeVolume": rec.get("成交股數"),
+                    "TradeValue": rec.get("成交金額"),
+                    "ClosingPrice": rec.get("收盤價"),
+                    "Change": rec.get("漲跌價差"),
+                })
+            if len(rows) >= 800:
+                log(f"twse_quotes_rwd: {len(rows)} rows date={day}")
+                return rows, url
+            log(f"twse_quotes_rwd {day}: only {len(rows)} rows, trying earlier")
+        except Exception as e:  # noqa: BLE001
+            log(f"twse_quotes_rwd {day} failed: {e}")
+    return None, None
+
+
 # ---------------------------------------------------------------------- main
 def main():
     started = time.time()
@@ -538,6 +581,17 @@ def main():
                 return 1
             notes.append(f"選用資料來源 {key} 取得失敗，相關欄位以替代方式計算")
             raw[key] = []
+
+    # OpenAPI listed quotes lag one trading day; prefer same-day rwd rows.
+    rwd_rows, rwd_url = fetch_twse_quotes_rwd()
+    if rwd_rows:
+        def _max_date(rows):
+            ds = [roc_to_date(r.get("Date")) for r in rows]
+            ds = [d for d in ds if d]
+            return max(ds) if ds else None
+        if (_max_date(rwd_rows) or date.min) >= (_max_date(raw["twse_quotes"]) or date.min):
+            raw["twse_quotes"] = rwd_rows
+            sources.append(rwd_url)
 
     stocks = {}          # code -> dict (internal fields prefixed _)
     capital_lots = {}    # code -> lots (股本張數）

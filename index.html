@@ -38,6 +38,7 @@
   <button class="tab" data-tab="screener" role="tab" type="button">選股</button>
   <button class="tab" data-tab="trust" role="tab" type="button">投本比</button>
   <button class="tab" data-tab="industry" role="tab" type="button">產業</button>
+  <button class="tab" data-tab="chain" role="tab" type="button">產業鏈</button>
   <button class="tab" data-tab="watchlist" role="tab" type="button">自選 <span id="watch-count" class="pill"></span></button>
 </nav>
 
@@ -191,6 +192,34 @@
       <div id="cmp-legend" class="chart-legend"></div>
       <p class="hint" id="cmp-status">近 36 個月，資料即時抓自 FinMind（盤後）。</p>
     </div>
+  </section>
+
+  <!-- 產業鏈地圖 -->
+  <section id="view-chain" class="view">
+    <div class="card">
+      <div class="card-head"><h2>AI 機櫃產業鏈地圖</h2><span class="pill" id="chain-updated"></span></div>
+      <p class="hint">以一座 AI 機櫃為地圖：先往裡拆到晶片，再往外走到電網。錢集中在晶片，卡關卻常在只占幾元的小站——最慢的那一站決定整條鏈的節奏。點公司看個股，股價與分數是每日盤後資料。</p>
+      <div id="chain-money"><div class="empty">載入中…</div></div>
+      <div class="filter-row">
+        <input id="chain-q" type="search" inputmode="search" placeholder="搜尋公司、代號或零件（例：滑軌、2059）" autocomplete="off">
+      </div>
+      <div class="filter-row">
+        <div class="seg" id="chain-zone">
+          <button data-zone="" class="active" type="button">全部</button>
+          <button data-zone="往裡拆" type="button">往裡拆</button>
+          <button data-zone="往外走" type="button">往外走</button>
+          <button data-zone="補上" type="button">補上</button>
+          <button data-zone="零組件" type="button">零組件</button>
+        </div>
+        <div class="seg" id="chain-sort">
+          <button data-sort="order" class="active" type="button">鏈上順序</button>
+          <button data-sort="score" type="button">依分數</button>
+          <button data-sort="change" type="button">依漲跌</button>
+        </div>
+      </div>
+    </div>
+    <div id="chain-stages"><div class="empty">載入中…</div></div>
+    <p class="hint" id="chain-note"></p>
   </section>
 
   <!-- 自選 -->

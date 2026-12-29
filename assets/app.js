@@ -31,6 +31,7 @@
 
   var state = {
     meta: null, stocks: [], byId: {}, overview: null, trust: null, industries: null,
+    chain: null, chainByStock: {}, chainZone: '', chainSort: 'order', chainQ: '',
     dataDate: null, loaded: {}, watch: new Set(), compare: [], compareMetric: 'rev_yoy',
     heatMode: 'turnover', sectorMarket: '全部', trustPeriod: '1', trustSide: 'buy', trustMarket: '',
     listShown: 0, listFiltered: [], currentStock: null
@@ -53,9 +54,10 @@
 
   function init() {
     saveWatch();
-    Promise.allSettled([fetchJSON('data/meta.json'), fetchJSON('data/stocks.json'), fetchJSON('data/overview.json')])
+    Promise.allSettled([fetchJSON('data/meta.json'), fetchJSON('data/stocks.json'), fetchJSON('data/overview.json'), fetchJSON('data/chain.json')])
       .then(function (res) {
         if (res[0].status === 'fulfilled') state.meta = res[0].value;
+        if (res[3].status === 'fulfilled') setChain(res[3].value);
         if (res[1].status === 'fulfilled') {
           state.stocks = res[1].value.stocks || [];
           state.dataDate = res[1].value.data_date;
@@ -78,7 +80,7 @@
 
         populateFilters();
         renderHeatmap(); renderBreadth(); renderSectors(); renderMeta();
-        applyScreener(true); renderWatchlist();
+        applyScreener(true); renderWatchlist(); renderChain();
       });
   }
 
@@ -106,6 +108,7 @@
       window.scrollTo({ top: 0 });
       if (tab.dataset.tab === 'trust') loadTrust();
       if (tab.dataset.tab === 'industry') loadIndustries();
+      if (tab.dataset.tab === 'chain') renderChain();
       if (tab.dataset.tab === 'watchlist') renderWatchlist();
       if (tab.dataset.tab === 'overview') renderHeatmap();
     });
@@ -611,6 +614,126 @@
     });
   }
 
+  /* ---------- 產業鏈地圖（AI 機櫃 14 站） ----------
+     結構資料讀 data/chain.json（人工整理、少變動）；股價/分數/營收年增
+     直接讀每日盤後 stocks 資料，所以地圖每天跟著更新。 */
+  function setChain(d) {
+    state.chain = d;
+    state.chainByStock = {};
+    (d.stages || []).forEach(function (st) {
+      (st.companies || []).forEach(function (c) {
+        (state.chainByStock[c[0]] = state.chainByStock[c[0]] || []).push({ stage: st, role: c[2] });
+      });
+    });
+  }
+  function bottleneckClass(b) {
+    if (b === '最高') return 'bn-max';
+    if (b === '高') return 'bn-high';
+    if (b === '中高') return 'bn-midhigh';
+    return 'bn-mid';
+  }
+  function chainStageStats(st) {
+    var rows = (st.companies || []).map(function (c) { return state.byId[c[0]]; }).filter(Boolean);
+    function avg(key) {
+      var vals = rows.map(function (s) { return s[key]; }).filter(isNum);
+      return vals.length ? vals.reduce(function (a, v) { return a + v; }, 0) / vals.length : null;
+    }
+    return { n: rows.length, avgChange: avg('change_pct'), avgScore: avg('score'), avgYoy: avg('rev_yoy') };
+  }
+  function renderChain() {
+    var moneyEl = $('#chain-money'), stagesEl = $('#chain-stages');
+    if (!moneyEl || !stagesEl) return;
+    if (!state.chain) {
+      moneyEl.innerHTML = '<div class="empty">產業鏈資料載入失敗，請重新整理。</div>';
+      stagesEl.innerHTML = '';
+      return;
+    }
+    var d = state.chain;
+    $('#chain-updated').textContent = '結構整理 ' + (d.updated || '') + '・盤後 ' + (state.dataDate || '—');
+    $('#chain-note').textContent = d.source_note || '';
+    var colors = ['#f23645', '#ffb020', '#4da3ff', '#3a4658'];
+    moneyEl.innerHTML =
+      '<div class="chain-money-title">一座機櫃的錢怎麼分（每 100 元）</div>' +
+      '<div class="chain-money-bar">' + (d.money_split || []).map(function (m, i) {
+        return '<span style="width:' + m.pct + '%;background:' + colors[i % colors.length] + '" title="' +
+          esc(m.label) + ' ' + m.pct + ' 元"></span>';
+      }).join('') + '</div>' +
+      '<div class="chain-money-legend">' + (d.money_split || []).map(function (m, i) {
+        return '<span><span class="dot" style="background:' + colors[i % colors.length] + '"></span>' +
+          esc(m.label) + ' <b>' + m.pct + ' 元</b><span class="muted">（' + esc(m.note) + '）</span></span>';
+      }).join('') + '</div>';
+
+    var q = state.chainQ.trim().toLowerCase();
+    var html = (d.stages || []).filter(function (st) {
+      return !state.chainZone || st.zone === state.chainZone;
+    }).map(function (st) {
+      var companies = (st.companies || []).filter(function (c) {
+        if (!q) return true;
+        return c[0].indexOf(q) >= 0 || c[1].toLowerCase().indexOf(q) >= 0 ||
+          c[2].toLowerCase().indexOf(q) >= 0 || st.name.toLowerCase().indexOf(q) >= 0;
+      });
+      if (q && !companies.length) return '';
+      if (state.chainSort !== 'order') {
+        var key = state.chainSort === 'score' ? 'score' : 'change_pct';
+        companies = companies.slice().sort(function (a, b) {
+          var sa = state.byId[a[0]], sb = state.byId[b[0]];
+          return ((sb && sb[key]) || -999) - ((sa && sa[key]) || -999);
+        });
+      }
+      var stats = chainStageStats(st);
+      var rows = companies.map(function (c) {
+        var s = state.byId[c[0]];
+        return '<button class="chain-row" data-stock="' + esc(c[0]) + '" type="button">' +
+          '<span class="chain-co"><b>' + esc(c[1]) + '</b> <span class="muted">' + esc(c[0]) + '</span>' +
+          '<span class="chain-role">' + esc(c[2]) + '</span></span>' +
+          '<span class="chain-nums">' +
+          (s ? '<b>' + fmt2(s.close) + '</b> <span class="' + cls(s.change_pct) + '">' + pct(s.change_pct, 1) + '</span>' +
+            '<span class="chain-sub">分數 ' + dash(s.score, function (x) { return Math.round(x); }) +
+            '・營收年增 ' + pct(s.rev_yoy, 0) + '</span>'
+            : '<span class="muted">不在盤後清單</span>') +
+          '</span></button>';
+      }).join('');
+      return '<div class="card chain-stage">' +
+        '<div class="chain-stage-head"><span class="chain-ep">' + esc(st.ep) + '</span>' +
+        '<h2>' + esc(st.name) + '</h2><span class="pill">' + esc(st.zone) + '</span>' +
+        '<span class="bn ' + bottleneckClass(st.bottleneck) + '">瓶頸 ' + esc(st.bottleneck) + '</span></div>' +
+        '<p class="chain-q">' + esc(st.question) + '</p>' +
+        '<p class="chain-one">' + esc(st.one_liner) + '</p>' +
+        '<div class="chain-meta"><span>錢：<b>' + esc(st.money) + '</b></span>' +
+        '<span>' + stats.n + ' 家台股・平均漲跌 <b class="' + cls(stats.avgChange) + '">' + pct(stats.avgChange, 1) + '</b></span>' +
+        '<span>平均分數 <b>' + dash(stats.avgScore, function (x) { return Math.round(x); }) + '</b></span>' +
+        '<span>平均營收年增 <b>' + pct(stats.avgYoy, 0) + '</b></span></div>' +
+        '<p class="hint">卡關點：' + esc(st.bottleneck_note) + '</p>' +
+        '<div class="chain-rows">' + rows + '</div></div>';
+    }).join('');
+    stagesEl.innerHTML = html || '<div class="empty">找不到符合的公司或零件，換個關鍵字試試。</div>';
+  }
+  segWire('#chain-zone', 'zone', function (z) { state.chainZone = z; renderChain(); });
+  segWire('#chain-sort', 'sort', function (s) { state.chainSort = s; renderChain(); });
+  var chainQEl = $('#chain-q');
+  if (chainQEl) chainQEl.addEventListener('input', debounce(function () {
+    state.chainQ = chainQEl.value; renderChain();
+  }, 200));
+  /* 個股頁的產業鏈位置卡（不在鏈上就不顯示） */
+  function chainPositionHtml(id) {
+    var hits = state.chainByStock[id];
+    if (!hits || !hits.length) return '';
+    return '<div class="card"><div class="card-head"><h2>產業鏈位置</h2>' +
+      '<span class="pill">AI 機櫃地圖</span></div>' + hits.map(function (h) {
+        var peers = (h.stage.companies || []).filter(function (c) { return c[0] !== id; });
+        return '<p class="chain-one"><b>' + esc(h.stage.ep) + ' ' + esc(h.stage.name) + '</b>（' +
+          esc(h.stage.zone) + '）・做：' + esc(h.role) +
+          '<span class="bn ' + bottleneckClass(h.stage.bottleneck) + '">瓶頸 ' + esc(h.stage.bottleneck) + '</span></p>' +
+          '<p class="hint">' + esc(h.stage.one_liner) + ' 錢：' + esc(h.stage.money) + '。</p>' +
+          (peers.length ? '<div class="chain-peers"><span class="muted">同站公司：</span>' +
+            peers.map(function (c) {
+              return '<button class="chain-peer" data-stock="' + esc(c[0]) + '" type="button">' +
+                esc(c[1]) + ' ' + esc(c[0]) + '</button>';
+            }).join('') + '</div>' : '');
+      }).join('') +
+      '<p class="hint">只列分工，不代表供應特定客戶；完整地圖在「產業鏈」分頁。</p></div>';
+  }
+
   /* ---------- 自選 ---------- */
   function renderWatchlist() {
     var el = $('#watch-list');
@@ -931,7 +1054,7 @@
         s.risks.map(function (r) { return '<span class="k">▼ ' + esc(r) + '</span>'; }).join('　') + '</div>' : '') +
       '<p class="hint">盤後 ' + esc(state.dataDate || '') + '・分數僅供參考，不構成投資建議</p></div>';
 
-    body.innerHTML = summary +
+    body.innerHTML = summary + chainPositionHtml(id) +
       '<div class="card"><div class="card-head"><h2>週 K 線</h2>' +
       '<div class="seg" id="k-range">' +
       '<button data-years="1" type="button">1年</button><button data-years="2" class="active" type="button">2年</button>' +
